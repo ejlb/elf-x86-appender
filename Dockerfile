@@ -11,4 +11,4 @@ RUN apt-get -y install binutils
 RUN apt-get -y install libc6-dev-i386
 RUN apt-get -y install vim
 
-run echo 'set background=dark' >> /root/.vimrc
+RUN echo 'set background=dark' >> /root/.vimrc

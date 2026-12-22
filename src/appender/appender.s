@@ -197,8 +197,10 @@ mmap:
     jl mmap_fail
 
     # file size for lseek and mmap
+    # st_size lives at offset 44 in the i386 stat struct
+    # (offset 20 is st_nlink, which is 1 -> mmap len 0 -> fail)
     mov %ecx, %edx
-    mov 20(%edx), %ecx
+    mov 44(%edx), %ecx
     # make sure file is not empty
     cmp $0, %ecx
     jle mmap_fail
@@ -256,11 +258,11 @@ read_phdr:
     cmpb $1, (%esi)
     jne next_phdr
 
-    # offset = 0 normally text segment
-    cmp $0, 4(%esi)
-    jne next_phdr
-
     # finally check it is r_x mode
+    # note: p_offset used to be 0 but modern linkers
+    # page-align the text segment at 0x1000; the
+    # vaddr - offset delta is still 0x08048000 so the
+    # entry point trick and padding math still hold
     cmp $5, 24(%esi)
     jne next_phdr
     jmp tphdr_succ

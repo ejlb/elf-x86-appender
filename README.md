@@ -49,3 +49,21 @@ root@5d3f53a66f94:/tmp# ./info.sh host
 entry point address:              0x80485bd
 host is infected
 ```
+
+Notes (modern toolchains)
+-------------------------
+
+* On ARM hosts (e.g. Apple Silicon) pin the image to amd64:
+  `docker build --platform linux/amd64 -t virus .` (what `build.sh` does)
+* The Makefile uses `gcc -m32 -no-pie`: modern gcc defaults to PIE and the
+  virus only infects `ET_EXEC` executables (`e_type == 2`)
+* `appender.s` reads the file size at offset 44 of the i386 stat struct;
+  offset 20 is `st_nlink` (1), which makes `mmap2(len=0)` fail and kills
+  the scan on the first file
+* `find_tphdr` no longer requires `p_offset == 0`: modern linkers split
+  segments and page-align the text segment at `0x1000` (the
+  `vaddr - p_offset` delta is still `0x08048000`, so the entry point
+  trick still works)
+* The `infect` banner is written to fd 0 (stdin), so it only shows up on a
+  tty — use `./docker.sh` (`-i -t`) to see it
+
