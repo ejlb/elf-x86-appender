@@ -1,5 +1,5 @@
-ELF x86 appender virus in 800b
-===============================
+ELF x86 appender virus
+======================
 The virus infects every infectable elf executable in the current directory using [Silvio's](https://en.wikipedia.org/wiki/Silvio_Cesare) classic .text section padding technique. Without debugging symbols it comes in at 800b
 
 * mmap host for improved efficiency 
@@ -51,9 +51,11 @@ Stealth
 
 `stealth.s` is the same appender with an encrypted payload. The padding of each infected host holds `[decrypt stub][XOR'd body]` and `e_entry` points at the stub, which copy-decrypts the body into a fresh anonymous RWX buffer at run time. It cannot decrypt in place: the padding lives in the host's read-only text segment, and the mapping is file-backed, so dirty pages would be written back and the file would silently decrypt itself on disk. The buffer also gets a plaintext copy of the stub, so a heap-resident copy can keep planting it into further victims.
 
-The exit patch (`bd <host entry> ff e5`) is applied *before* encryption — the appender scans its own plaintext body for the patch point and writes the patched bytes into the ciphertext — so the stub stays dumb: mmap, XOR, jump. The key is `time() ^ mmap address`, stored in a one-byte slot the appender fills when it plants the stub.
+The exit patch (`bd <host entry> ff e5`) is applied *before* encryption — the appender scans its own plaintext body for the patch point and writes the patched bytes into the ciphertext — so the stub stays dumb: mmap, XOR, jump.
 
-The detector grew a second signature to keep up: the stub's `mmap2` setup (`mov $7` / `mov $34` / `mov $-1` / `int $0x80`). Those instructions are fixed across builds — only the length immediates vary and they fall outside the window. A stealth-infected host reads as `infected (stealth)`; the plaintext appender carries both the stub and the unencrypted body, so its signature wins outright and reads as `infected (appender)`.
+The stub is polymorphic. Every 4-byte register immediate is stored XOR-encrypted with a per-infection mask M (= K1 ^ K2, where K1 is the carrier's own stub key and K2 = `time() ^ mmap address`) and decoded at run time by XOR'ing it with K4 = K replicated across all four bytes; K4 rides in `%ebp`, which doubles as mmap2's ignored `fd` argument. Eight bytes of junk — push/pop pairs picked from the key's bits — sit between the stub's prologue and its code, and the stub carries its key in a one-byte slot the appender fills when it plants it. The longest fixed byte run left in the stub is 8 bytes.
+
+That blinds the detector's second signature: the `mmap2` setup (`mov $7` / `mov $34` / `mov $-1` / `int $0x80`) no longer exists as fixed bytes. So the detector went structural: the appender can encrypt the stub's bytes but not its geometry — it plants the stub in the text padding, points `e_entry` at it, and patches the *program* headers (`filesz`/`memsz`) but never the *section* headers. A clean host's entry is crt1's `_start`, inside `.text`; an infected host's `e_entry` falls inside **no section at all**. The detector walks the section table and flags any i386 `ET_EXEC` whose entry lives in the raw padding. The appender signature still runs first: a plaintext carrier keeps the unencrypted body and reads as `infected (appender)`, while a stealth host — even the self-infected stealth binary, whose body only carries the eax-form exit scan — reads as `infected (stealth)`.
 
 ```
 root@5d3f53a66f94:/tmp# ./stealth
@@ -63,7 +65,7 @@ infect
 hello world
 root@5d3f53a66f94:/tmp# ./info.sh host
 **** host ****
-f5dabcc84a1ac62fc1a7dec0abe88bcd  host
+f6e35b612f3d662ca13444c3123d723f  host
 entry point address:              0x80491bc
 host is infected (stealth)
 ```
